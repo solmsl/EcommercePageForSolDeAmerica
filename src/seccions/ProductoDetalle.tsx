@@ -8,6 +8,7 @@ interface ProductoDetalleProps {
   isLoading: boolean
   formatPrice: (price: number) => string
   onAddToCart: (productId: number, quantity: number) => void
+  onBuyNow: (productId: number, quantity: number) => void
   consultationHref: string
 }
 
@@ -16,6 +17,7 @@ export default function ProductoDetalle({
   isLoading,
   formatPrice,
   onAddToCart,
+  onBuyNow,
   consultationHref,
 }: ProductoDetalleProps) {
   const [selectedImage, setSelectedImage] = useState(0)
@@ -188,9 +190,7 @@ export default function ProductoDetalle({
                   </span>
                   <button
                     onClick={() =>
-                      setQuantity((value) =>
-                        Math.min(product.stock, value + 1),
-                      )
+                      setQuantity((value) => Math.min(product.stock, value + 1))
                     }
                     className="grid h-12 w-12 place-items-center text-xl font-bold text-sky-950"
                     aria-label="Aumentar cantidad"
@@ -212,6 +212,14 @@ export default function ProductoDetalle({
                 : `Agregar ${
                     quantity > 1 ? `${quantity} unidades` : "al carrito"
                   }`}
+            </button>
+            <button
+              onClick={() => onBuyNow(product.id, quantity)}
+              disabled={product.stock <= 0}
+              className="mt-3 flex h-14 w-full items-center justify-center gap-3 rounded-full bg-sky-600 px-7 text-sm font-bold text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Icon name="bag" className="h-5 w-5" />
+              Comprar ahora
             </button>
 
             <div className="mt-8 grid gap-3 sm:grid-cols-2">

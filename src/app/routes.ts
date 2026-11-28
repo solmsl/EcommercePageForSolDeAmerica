@@ -17,6 +17,10 @@ export const router = createBrowserRouter([
     Component: Site,
   },
   {
+    path: "/checkout",
+    Component: Site,
+  },
+  {
     path: "/servicios",
     Component: Site,
   },

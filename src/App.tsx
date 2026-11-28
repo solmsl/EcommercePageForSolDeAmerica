@@ -2,7 +2,9 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react"
 import { Link, matchPath, useLocation, useNavigate } from "react-router"
 import Icon, { type IconName } from "./components/Icon"
 import { brandLogo } from "./data/brand"
+import { CHECKOUT_SERVICE_FEE } from "./data/checkout"
 import ContactSection from "./components/ContactSection"
+import BuyNowModal from "./components/BuyNowModal"
 import {
   customerReviews,
   designerTestimonial,
@@ -19,6 +21,7 @@ import {
 } from "./data/authApi"
 import { fetchProducts } from "./data/productsApi"
 import WorkComparisonCard from "./components/WorkComparisonCard"
+import CheckoutPage from "./seccions/Checkout"
 import ProductoDetalle from "./seccions/ProductoDetalle"
 import ProductosSection from "./seccions/Productos"
 import Servicios from "./seccions/Servicios"
@@ -40,6 +43,10 @@ function waLink(message: string) {
 
 type CustomerReview = typeof customerReviews[number]
 type Service = typeof services[number]
+interface ShippingOrderLine {
+  name: string
+  quantity: number
+}
 
 function ReviewStars() {
   return (
@@ -151,6 +158,10 @@ export default function App() {
   )
   const [cart, setCart] = useState<number[]>([])
   const [cartOpen, setCartOpen] = useState(false)
+  const [paymentSelection, setPaymentSelection] = useState<{
+    productId: number
+    quantity: number
+  } | null>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [openFaq, setOpenFaq] = useState(0)
   const [reviewIndex, setReviewIndex] = useState(0)
@@ -224,10 +235,7 @@ export default function App() {
       ),
     [search],
   )
-  const featuredProducts = useMemo(
-    () => products.slice(0, 4),
-    [products],
-  )
+  const featuredProducts = useMemo(() => products.slice(0, 4), [products])
 
   const cartProducts = cart
     .map((id) => products.find((product) => product.id === id))
@@ -236,6 +244,8 @@ export default function App() {
     (sum, product) => sum + product.price,
     0,
   )
+  const cartServiceFee = cartProducts.length > 0 ? CHECKOUT_SERVICE_FEE : 0
+  const cartFinalTotal = cartTotal + cartServiceFee
   const productRoute = matchPath(
     { path: "/productos/:productId", end: true },
     location.pathname,
@@ -243,6 +253,9 @@ export default function App() {
   const selectedProduct = products.find(
     (product) => product.id === Number(productRoute?.params.productId),
   )
+  const paymentProduct = paymentSelection
+    ? products.find((product) => product.id === paymentSelection.productId)
+    : undefined
 
   const scrollTo = (id: string) => {
     setMobileOpen(false)
@@ -307,10 +320,34 @@ export default function App() {
   }
 
   const checkout = () => {
-    const items = cartProducts.map((item) => `• ${item.name}`).join("\n")
+    setCartOpen(false)
+    navigate("/checkout")
+  }
+
+  const coordinateShipping = () => {
+    const quantities = new Map<number, ShippingOrderLine>()
+    for (const product of cartProducts) {
+      const line = quantities.get(product.id)
+      if (line) {
+        line.quantity += 1
+      } else {
+        quantities.set(product.id, { name: product.name, quantity: 1 })
+      }
+    }
+
+    const items = [...quantities.values()]
+      .map((item) => `• ${item.name} x${item.quantity}`)
+      .join("\n")
     window.open(
       waLink(
-        `Hola, quiero consultar por este pedido:\n${items}\n\nTotal estimado: ${formatPrice(cartTotal)}`,
+        [
+          "Hola, quiero coordinar el envío de este pedido:",
+          items,
+          `Subtotal: ${formatPrice(cartTotal)}`,
+          `Cargo por servicio: ${formatPrice(cartServiceFee)}`,
+          `Total estimado: ${formatPrice(cartFinalTotal)}`,
+          "¿Me indican el costo y la disponibilidad del envío?",
+        ].join("\n\n"),
       ),
       "_blank",
       "noopener,noreferrer",
@@ -548,6 +585,9 @@ export default function App() {
               ...Array.from({ length: quantity }, () => productId),
             ])
           }
+          onBuyNow={(productId, quantity) =>
+            setPaymentSelection({ productId, quantity })
+          }
           consultationHref={waLink(
             `Hola, quisiera consultar por el producto ${selectedProduct?.code ?? ""} - ${selectedProduct?.name ?? ""}.`,
           )}
@@ -558,7 +598,18 @@ export default function App() {
           isLoading={productsLoading}
           hasError={Boolean(productsError)}
           onAddToCart={(productId) => setCart((items) => [...items, productId])}
+          onBuyNow={(productId) =>
+            setPaymentSelection({ productId, quantity: 1 })
+          }
           formatPrice={formatPrice}
+        />
+      ) : location.pathname === "/checkout" ? (
+        <CheckoutPage
+          products={cartProducts}
+          isLoading={productsLoading}
+          hasError={Boolean(productsError)}
+          formatPrice={formatPrice}
+          onCoordinateShipping={coordinateShipping}
         />
       ) : location.pathname === "/servicios" ? (
         <Servicios services={services} waLink={waLink} />
@@ -769,6 +820,18 @@ export default function App() {
                         <Icon name="bag" className="h-3.5 w-3.5" />
                         {product.stock > 0 ? "Agregar al carrito" : "Sin stock"}
                       </button>
+                      <button
+                        onClick={() =>
+                          setPaymentSelection({
+                            productId: product.id,
+                            quantity: 1,
+                          })
+                        }
+                        disabled={product.stock <= 0}
+                        className="mt-3 flex h-10 w-full items-center justify-center rounded-full bg-sky-600 px-3 text-xs font-bold text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {product.stock > 0 ? "Comprar ahora" : "Sin stock"}
+                      </button>
                     </div>
                   </article>
                 ))}
@@ -781,9 +844,9 @@ export default function App() {
               {!productsLoading &&
                 !productsError &&
                 featuredProducts.length === 0 && (
-                <p className="py-20 text-center text-slate-500">
-                  Los productos destacados estarán disponibles próximamente.
-                </p>
+                  <p className="py-20 text-center text-slate-500">
+                    Los productos destacados estarán disponibles próximamente.
+                  </p>
                 )}
               <div className="mt-12 flex justify-center">
                 <Link
@@ -1687,26 +1750,57 @@ export default function App() {
             </div>
             {cartProducts.length > 0 && (
               <div className="border-t border-slate-100 pt-5">
-                <div className="mb-5 flex justify-between">
-                  <span className="font-semibold">Total estimado</span>
-                  <span className="text-xl font-black text-sky-950">
-                    {formatPrice(cartTotal)}
-                  </span>
+                <div className="mb-5 space-y-3 text-sm">
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-600">Subtotal</span>
+                    <span className="font-semibold text-sky-950">
+                      {formatPrice(cartTotal)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-600">Cargo por servicio</span>
+                    <span className="font-semibold text-sky-950">
+                      {formatPrice(cartServiceFee)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4 border-t border-slate-100 pt-3">
+                    <span className="font-extrabold text-sky-950">
+                      Total estimado
+                    </span>
+                    <span className="text-lg font-black text-sky-950">
+                      {formatPrice(cartFinalTotal)}
+                    </span>
+                  </div>
                 </div>
                 <button
                   onClick={checkout}
                   className="flex h-13 w-full items-center justify-center gap-2 rounded-full bg-[#25D366] text-sm font-bold text-white"
                 >
-                  <Icon
-                    name="whatsapp"
-                    className="h-5 w-5 fill-current stroke-none"
-                  />
-                  Consultar pedido
+                  <Icon name="bag" className="h-5 w-5" />
+                  Continuar con la compra
                 </button>
               </div>
             )}
           </aside>
         </div>
+      )}
+
+      {paymentSelection && paymentProduct && (
+        <BuyNowModal
+          product={paymentProduct}
+          quantity={paymentSelection.quantity}
+          formatPrice={formatPrice}
+          onClose={() => setPaymentSelection(null)}
+          onContinue={() => {
+            const selectedItems = Array.from(
+              { length: paymentSelection.quantity },
+              () => paymentSelection.productId,
+            )
+            setCart((items) => [...items, ...selectedItems])
+            setPaymentSelection(null)
+            navigate("/checkout")
+          }}
+        />
       )}
     </main>
   )
