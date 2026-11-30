@@ -3,7 +3,7 @@ import { useMemo, useState } from "react"
 import { Link } from "react-router"
 
 import Icon from "../components/Icon"
-import { CHECKOUT_SERVICE_FEE } from "../data/checkout"
+import { createCustomerOrder, type CustomerOrder } from "../data/ordersApi"
 import type { Product } from "../data/content"
 
 const wallets = [
@@ -32,6 +32,7 @@ interface CheckoutPageProps {
   hasError: boolean
   formatPrice: (price: number) => string
   onCoordinateShipping: () => void
+  onOrderCreated: () => void
 }
 
 interface CheckoutOrderLine {
@@ -49,12 +50,18 @@ export default function CheckoutPage({
   formatPrice,
 
   onCoordinateShipping,
+  onOrderCreated,
 }: CheckoutPageProps) {
   const [deliveryMethod, setDeliveryMethod] = useState<"pickup" | "shipping">(
     "pickup",
   )
 
   const [walletsOpen, setWalletsOpen] = useState(false)
+  const [paymentMethod, setPaymentMethod] = useState<string | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [orderConfirmation, setOrderConfirmation] =
+    useState<CustomerOrder | null>(null)
 
   const orderLines = useMemo(() => {
     const lines = new Map<number, CheckoutOrderLine>()
@@ -74,9 +81,37 @@ export default function CheckoutPage({
 
   const subtotal = products.reduce((sum, product) => sum + product.price, 0)
 
-  const serviceFee = products.length > 0 ? CHECKOUT_SERVICE_FEE : 0
+  async function handleCreateOrder() {
+    if (!paymentMethod || isSubmitting) return
 
-  const total = subtotal + serviceFee
+    setIsSubmitting(true)
+    setSubmitError(null)
+
+    try {
+      const order = await createCustomerOrder({
+        paymentMethod,
+        deliveryMethod:
+          deliveryMethod === "pickup"
+            ? "Retiro en el local"
+            : "Envío a coordinar por WhatsApp",
+        products: orderLines.map(({ product, quantity }) => ({
+          id: product.id,
+          quantity,
+        })),
+      })
+
+      setOrderConfirmation(order)
+      onOrderCreated()
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error
+          ? error.message
+          : "No se pudo registrar el pedido. Intentá nuevamente.",
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
 
   if (isLoading) {
     return (
@@ -100,6 +135,50 @@ export default function CheckoutPage({
             className="mt-8 inline-flex h-12 items-center rounded-full bg-sky-950 px-6 text-sm font-bold text-white"
           >
             Volver a productos
+          </Link>
+        </div>
+      </section>
+    )
+  }
+
+  if (orderConfirmation) {
+    return (
+      <section className="grid min-h-[60vh] place-items-center px-5 py-16">
+        <div className="w-full max-w-xl rounded-3xl border border-sky-100 bg-white p-6 text-center shadow-sm sm:p-10">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-emerald-100 text-2xl font-black text-emerald-800">
+            ✓
+          </span>
+          <p className="section-kicker mt-6">Pedido registrado</p>
+          <h1 className="section-title">Gracias por tu pedido.</h1>
+          <p className="mt-4 text-sm leading-6 text-slate-600">
+            Tu pedido quedó registrado como pendiente. No se realizó ningún
+            cobro; coordiná el pago y, si corresponde, el envío con el local.
+          </p>
+          <dl className="mt-7 space-y-3 rounded-2xl bg-sky-50 p-5 text-left text-sm">
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-600">Código del pedido</dt>
+              <dd className="font-bold text-sky-950">
+                {orderConfirmation.referenceCode}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-600">Total registrado</dt>
+              <dd className="font-bold text-sky-950">
+                {formatPrice(orderConfirmation.total)}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-600">Estado</dt>
+              <dd className="font-bold capitalize text-amber-700">
+                {orderConfirmation.status}
+              </dd>
+            </div>
+          </dl>
+          <Link
+            to="/productos"
+            className="mt-7 inline-flex h-12 items-center gap-2 rounded-full bg-sky-950 px-6 text-sm font-bold text-white"
+          >
+            Volver a productos <Icon name="arrow" className="h-4 w-4" />
           </Link>
         </div>
       </section>
@@ -285,8 +364,15 @@ export default function CheckoutPage({
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <button
                   type="button"
-                  disabled
-                  className="flex min-h-20 items-center gap-3 rounded-2xl border border-sky-100 p-4 text-left opacity-60"
+                  aria-pressed={paymentMethod === "Tarjeta de crédito o débito"}
+                  onClick={() =>
+                    setPaymentMethod("Tarjeta de crédito o débito")
+                  }
+                  className={`flex min-h-20 items-center gap-3 rounded-2xl border p-4 text-left transition ${
+                    paymentMethod === "Tarjeta de crédito o débito"
+                      ? "border-sky-500 bg-sky-50"
+                      : "border-sky-100 hover:border-sky-300"
+                  }`}
                 >
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-100 text-xs font-black text-sky-800">
                     TC
@@ -297,8 +383,13 @@ export default function CheckoutPage({
                 </button>
                 <button
                   type="button"
-                  disabled
-                  className="flex min-h-20 items-center gap-3 rounded-2xl border border-sky-100 p-4 text-left opacity-60"
+                  aria-pressed={paymentMethod === "Mercado Pago"}
+                  onClick={() => setPaymentMethod("Mercado Pago")}
+                  className={`flex min-h-20 items-center gap-3 rounded-2xl border p-4 text-left transition ${
+                    paymentMethod === "Mercado Pago"
+                      ? "border-sky-500 bg-sky-50"
+                      : "border-sky-100 hover:border-sky-300"
+                  }`}
                 >
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-100 text-xs font-black text-sky-800">
                     MP
@@ -339,8 +430,13 @@ export default function CheckoutPage({
                     <button
                       key={wallet.name}
                       type="button"
-                      disabled
-                      className="flex min-h-20 flex-col items-center justify-center gap-2 rounded-xl bg-white p-3 opacity-60"
+                      aria-pressed={paymentMethod === wallet.name}
+                      onClick={() => setPaymentMethod(wallet.name)}
+                      className={`flex min-h-20 flex-col items-center justify-center gap-2 rounded-xl border bg-white p-3 transition ${
+                        paymentMethod === wallet.name
+                          ? "border-sky-500 ring-2 ring-sky-100"
+                          : "border-transparent hover:border-sky-200"
+                      }`}
                     >
                       <span
                         aria-hidden="true"
@@ -356,9 +452,9 @@ export default function CheckoutPage({
                 </div>
               )}
               <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">
-                El cobro en línea estará disponible cuando conectemos el
-                endpoint seguro de pagos. No se realizará ningún cargo hasta
-                entonces.
+                La opción indica cómo preferís coordinar el pago. Este
+                formulario registra un pedido pendiente, pero todavía no procesa
+                pagos ni realiza cargos.
               </p>
             </section>
           </div>
@@ -368,21 +464,9 @@ export default function CheckoutPage({
               Resumen de compra
             </h2>
             <div className="mt-5 space-y-3 text-sm">
-              <div className="flex justify-between gap-4 text-slate-600">
-                <span>Subtotal de productos</span>
-                <span className="font-semibold text-sky-950">
-                  {formatPrice(subtotal)}
-                </span>
-              </div>
-              <div className="flex justify-between gap-4 text-slate-600">
-                <span>Cargo por servicio (por pedido)</span>
-                <span className="font-semibold text-sky-950">
-                  {formatPrice(serviceFee)}
-                </span>
-              </div>
               <div className="flex justify-between gap-4 border-t border-sky-200 pt-4 font-extrabold text-sky-950">
-                <span>Total</span>
-                <span className="text-xl">{formatPrice(total)}</span>
+                <span>Total de productos</span>
+                <span className="text-xl">{formatPrice(subtotal)}</span>
               </div>
               <p className="text-xs leading-5 text-slate-500">
                 {deliveryMethod === "pickup"
@@ -392,13 +476,23 @@ export default function CheckoutPage({
             </div>
             <button
               type="button"
-              disabled
-              className="mt-6 flex h-12 w-full items-center justify-center rounded-full bg-sky-950 text-sm font-bold text-white opacity-50"
+              onClick={handleCreateOrder}
+              disabled={!paymentMethod || isSubmitting}
+              className="mt-6 flex h-12 w-full items-center justify-center rounded-full bg-sky-950 text-sm font-bold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Pagar {formatPrice(total)}
+              {isSubmitting ? "Registrando pedido..." : "Registrar pedido"}
             </button>
+            {submitError && (
+              <p
+                role="alert"
+                className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-xs leading-5 text-red-800"
+              >
+                {submitError}
+              </p>
+            )}
             <p className="mt-3 text-center text-xs leading-5 text-slate-500">
-              El botón se habilitará al conectar el servicio de pago.
+              Seleccioná un método para registrar el pedido. No se realizará
+              ningún cobro.
             </p>
             <Link
               to="/productos"

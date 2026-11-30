@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react"
 import Icon from "./Icon"
-import { CHECKOUT_SERVICE_FEE } from "../data/checkout"
 import type { Product } from "../data/content"
 
 interface BuyNowModalProps {
@@ -136,9 +135,8 @@ export default function BuyNowModal({
         </div>
 
         <p className="mt-5 text-sm leading-6 text-slate-600">
-          Agregaremos este producto al carrito. En la página de compra verás el
-          total de todos tus productos y el cargo de servicio de{" "}
-          {formatPrice(CHECKOUT_SERVICE_FEE)} por pedido.
+          Agregaremos este producto al carrito. En la página de compra podrás
+          revisar el total de tus productos y registrar el pedido.
         </p>
 
         <div className="mt-7 grid gap-3 sm:grid-cols-2">

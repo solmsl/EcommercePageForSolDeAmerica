@@ -37,7 +37,7 @@ export default function Registro() {
     const nextErrors: RegisterErrors = {}
 
     if (name.length < 2) {
-      nextErrors.name = "Ingresá tu nombre."
+      nextErrors.name = "Ingresá tu nombre y apellido."
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       nextErrors.email = "Ingresá un correo electrónico válido."
@@ -100,7 +100,7 @@ export default function Registro() {
 
       <form className="mt-7 space-y-4" onSubmit={handleSubmit} noValidate>
         <label className="block text-xs font-bold text-slate-700">
-          Nombre
+          Nombre y Apellido
           <input
             name="name"
             type="text"

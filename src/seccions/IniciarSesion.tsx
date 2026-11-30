@@ -147,17 +147,12 @@ export default function IniciarSesion() {
         </label>
 
         <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() =>
-              setNotice(
-                "La recuperación de contraseña todavía no está habilitada. Contactá al local para restablecerla.",
-              )
-            }
+          <Link
+            to="/recuperar-contrasena"
             className="text-xs font-bold text-sky-700 hover:text-sky-950"
           >
             ¿Olvidaste tu contraseña?
-          </button>
+          </Link>
         </div>
 
         <button

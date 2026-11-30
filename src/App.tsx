@@ -2,7 +2,6 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react"
 import { Link, matchPath, useLocation, useNavigate } from "react-router"
 import Icon, { type IconName } from "./components/Icon"
 import { brandLogo } from "./data/brand"
-import { CHECKOUT_SERVICE_FEE } from "./data/checkout"
 import ContactSection from "./components/ContactSection"
 import BuyNowModal from "./components/BuyNowModal"
 import {
@@ -16,7 +15,7 @@ import {
 import type { Product } from "./data/content"
 import {
   getCustomerSessionUser,
-  logoutCustomer,
+  refreshCustomerSession,
   type CustomerUser,
 } from "./data/authApi"
 import { fetchProducts } from "./data/productsApi"
@@ -176,6 +175,14 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (!customer) return
+
+    refreshCustomerSession()
+      .then((refreshedCustomer) => setCustomer(refreshedCustomer))
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
     const controller = new AbortController()
     let active = true
     setProductsLoading(true)
@@ -244,8 +251,6 @@ export default function App() {
     (sum, product) => sum + product.price,
     0,
   )
-  const cartServiceFee = cartProducts.length > 0 ? CHECKOUT_SERVICE_FEE : 0
-  const cartFinalTotal = cartTotal + cartServiceFee
   const productRoute = matchPath(
     { path: "/productos/:productId", end: true },
     location.pathname,
@@ -343,9 +348,7 @@ export default function App() {
         [
           "Hola, quiero coordinar el envío de este pedido:",
           items,
-          `Subtotal: ${formatPrice(cartTotal)}`,
-          `Cargo por servicio: ${formatPrice(cartServiceFee)}`,
-          `Total estimado: ${formatPrice(cartFinalTotal)}`,
+          `Total de productos: ${formatPrice(cartTotal)}`,
           "¿Me indican el costo y la disponibilidad del envío?",
         ].join("\n\n"),
       ),
@@ -441,14 +444,10 @@ export default function App() {
             {customer ? (
               <button
                 type="button"
-                onClick={() => {
-                  logoutCustomer()
-                  setCustomer(null)
-                  setCart([])
-                }}
+                onClick={() => navigate("/perfil")}
                 className="grid h-11 w-11 place-items-center rounded-full border border-sky-100 text-sky-950 transition hover:border-sky-200 hover:bg-sky-50"
-                aria-label={`Cerrar sesión de ${customer.name}`}
-                title={`Cerrar sesión de ${customer.name}`}
+                aria-label={`Abrir perfil de ${customer.name}`}
+                title={`Perfil de ${customer.name}`}
               >
                 <Icon name="user" />
               </button>
@@ -610,6 +609,7 @@ export default function App() {
           hasError={Boolean(productsError)}
           formatPrice={formatPrice}
           onCoordinateShipping={coordinateShipping}
+          onOrderCreated={() => setCart([])}
         />
       ) : location.pathname === "/servicios" ? (
         <Servicios services={services} waLink={waLink} />
@@ -1751,24 +1751,12 @@ export default function App() {
             {cartProducts.length > 0 && (
               <div className="border-t border-slate-100 pt-5">
                 <div className="mb-5 space-y-3 text-sm">
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-600">Subtotal</span>
-                    <span className="font-semibold text-sky-950">
-                      {formatPrice(cartTotal)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-600">Cargo por servicio</span>
-                    <span className="font-semibold text-sky-950">
-                      {formatPrice(cartServiceFee)}
-                    </span>
-                  </div>
                   <div className="flex justify-between gap-4 border-t border-slate-100 pt-3">
                     <span className="font-extrabold text-sky-950">
-                      Total estimado
+                      Total de productos
                     </span>
                     <span className="text-lg font-black text-sky-950">
-                      {formatPrice(cartFinalTotal)}
+                      {formatPrice(cartTotal)}
                     </span>
                   </div>
                 </div>

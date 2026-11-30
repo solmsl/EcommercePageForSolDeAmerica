@@ -2,6 +2,8 @@ import { createBrowserRouter } from "react-router"
 import Site from "../App"
 import IniciarSesion from "../seccions/IniciarSesion"
 import Registro from "../seccions/Registro"
+import Perfil from "../seccions/Perfil"
+import RecuperarContrasena from "../seccions/RecuperarContrasena"
 
 export const router = createBrowserRouter([
   {
@@ -35,6 +37,14 @@ export const router = createBrowserRouter([
   {
     path: "/registro",
     Component: Registro,
+  },
+  {
+    path: "/perfil",
+    Component: Perfil,
+  },
+  {
+    path: "/recuperar-contrasena",
+    Component: RecuperarContrasena,
   },
   {
     path: "*",

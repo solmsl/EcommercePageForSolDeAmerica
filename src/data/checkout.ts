@@ -1,1 +1,0 @@
-export const CHECKOUT_SERVICE_FEE = 500
