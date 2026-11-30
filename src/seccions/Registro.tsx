@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from "react"
-import { Link, useNavigate } from "react-router"
+import { Link, useLocation, useNavigate } from "react-router"
 import AccountShell from "../components/AccountShell"
 import Icon from "../components/Icon"
 import { registerCustomer } from "../data/authApi"
@@ -17,6 +17,15 @@ export default function Registro() {
   const [notice, setNotice] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
   const navigate = useNavigate()
+  const location = useLocation()
+  const returnTo =
+    location.state &&
+    typeof location.state === "object" &&
+    "returnTo" in location.state &&
+    (location.state.returnTo === "/checkout" ||
+      location.state.returnTo === "/perfil")
+      ? location.state.returnTo
+      : "/"
 
   const passwordChecks = useMemo(
     () => [{ label: "6 caracteres", valid: password.length >= 6 }],
@@ -59,7 +68,14 @@ export default function Registro() {
     setIsSubmitting(true)
     try {
       await registerCustomer(name, email, password)
-      navigate("/", { replace: true })
+      navigate("/iniciar-sesion", {
+        replace: true,
+        state: {
+          returnTo,
+          registeredEmail: email,
+          registrationSuccess: true,
+        },
+      })
     } catch (error) {
       setNotice(
         error instanceof Error
@@ -272,6 +288,7 @@ export default function Registro() {
         ¿Ya tenés una cuenta?{" "}
         <Link
           to="/iniciar-sesion"
+          state={location.state}
           className="font-extrabold text-sky-700 hover:text-sky-950"
         >
           Iniciá sesión

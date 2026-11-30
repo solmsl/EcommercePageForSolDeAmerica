@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react"
-import { Link, useNavigate } from "react-router"
+import { Link, useLocation, useNavigate } from "react-router"
 import AccountShell from "../components/AccountShell"
 import Icon from "../components/Icon"
 import { loginCustomer } from "../data/authApi"
@@ -10,13 +10,30 @@ const inputClass =
   "h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
 
 export default function IniciarSesion() {
-  const [email, setEmail] = useState("")
+  const location = useLocation()
+  const locationState =
+    location.state && typeof location.state === "object" ? location.state : {}
+  const registeredEmail =
+    "registeredEmail" in locationState &&
+    typeof locationState.registeredEmail === "string"
+      ? locationState.registeredEmail
+      : ""
+  const registrationSuccess =
+    "registrationSuccess" in locationState &&
+    locationState.registrationSuccess === true
+  const [email, setEmail] = useState(registeredEmail)
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
   const [errors, setErrors] = useState<LoginErrors>({})
   const [notice, setNotice] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
   const navigate = useNavigate()
+  const returnTo =
+    "returnTo" in locationState &&
+    (locationState.returnTo === "/checkout" ||
+      locationState.returnTo === "/perfil")
+      ? locationState.returnTo
+      : "/"
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -36,7 +53,7 @@ export default function IniciarSesion() {
     setIsSubmitting(true)
     try {
       await loginCustomer(email.trim(), password)
-      navigate("/", { replace: true })
+      navigate(returnTo, { replace: true })
     } catch (error) {
       setNotice(
         error instanceof Error
@@ -65,6 +82,16 @@ export default function IniciarSesion() {
           Usá los datos que registraste en Sol de América.
         </p>
       </div>
+
+      {registrationSuccess && !notice && (
+        <p
+          className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm leading-6 text-emerald-900"
+          role="status"
+        >
+          ¡Tu cuenta se creó correctamente! Iniciá sesión con el correo y la
+          contraseña que acabás de registrar.
+        </p>
+      )}
 
       {notice && (
         <p
@@ -169,6 +196,7 @@ export default function IniciarSesion() {
         ¿Todavía no tenés una cuenta?{" "}
         <Link
           to="/registro"
+          state={location.state}
           className="font-extrabold text-sky-700 hover:text-sky-950"
         >
           Registrate

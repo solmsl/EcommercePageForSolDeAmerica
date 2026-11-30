@@ -12,6 +12,72 @@ import {
   updateCustomerProfile,
   type CustomerUser,
 } from "../data/authApi"
+import {
+  getCustomerOrders,
+  type CustomerOrderHistoryItem,
+} from "../data/ordersApi"
+
+function formatPrice(price: number) {
+  return new Intl.NumberFormat("es-AR", {
+    style: "currency",
+    currency: "ARS",
+    maximumFractionDigits: 0,
+  }).format(price)
+}
+
+function formatOrderDate(value: string | null) {
+  if (!value) return "Fecha no disponible"
+
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return "Fecha no disponible"
+
+  return new Intl.DateTimeFormat("es-AR", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date)
+}
+
+function getOrderStatusLabel(status: string) {
+  const normalized = status.trim().toLowerCase()
+  const labels: Record<string, string> = {
+    pendiente: "Pendiente",
+    pending: "Pendiente",
+    entregado: "Entregado",
+    delivered: "Entregado",
+    comprado: "Comprado",
+    pagado: "Comprado",
+    paid: "Comprado",
+    rechazado: "Rechazado",
+    rejected: "Rechazado",
+    cancelado: "Cancelado",
+    cancelled: "Cancelado",
+    canceled: "Cancelado",
+  }
+
+  return labels[normalized] ?? status
+}
+
+function getOrderStatusClass(status: string) {
+  const normalized = status.trim().toLowerCase()
+  if (
+    ["entregado", "delivered", "comprado", "pagado", "paid"].includes(
+      normalized,
+    )
+  ) {
+    return "bg-emerald-100 text-emerald-800"
+  }
+  if (
+    ["rechazado", "rejected", "cancelado", "cancelled", "canceled"].includes(
+      normalized,
+    )
+  ) {
+    return "bg-rose-100 text-rose-800"
+  }
+  if (["pendiente", "pending"].includes(normalized)) {
+    return "bg-amber-100 text-amber-800"
+  }
+  return "bg-slate-100 text-slate-700"
+}
 
 export default function Perfil() {
   const navigate = useNavigate()
@@ -29,6 +95,14 @@ export default function Perfil() {
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const [notice, setNotice] = useState("")
+
+  const [orders, setOrders] = useState<CustomerOrderHistoryItem[]>([])
+
+  const [isOrdersLoading, setIsOrdersLoading] = useState(true)
+
+  const [ordersError, setOrdersError] = useState("")
+
+  const [ordersRequest, setOrdersRequest] = useState(0)
 
   useEffect(() => {
     getCustomerProfile()
@@ -53,6 +127,34 @@ export default function Perfil() {
 
       .finally(() => setIsLoading(false))
   }, [])
+
+  useEffect(() => {
+    let active = true
+
+    setIsOrdersLoading(true)
+    setOrdersError("")
+
+    getCustomerOrders()
+      .then((loadedOrders) => {
+        if (active) setOrders(loadedOrders)
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+
+        setOrdersError(
+          error instanceof Error
+            ? error.message
+            : "No pudimos cargar tus pedidos.",
+        )
+      })
+      .finally(() => {
+        if (active) setIsOrdersLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [ordersRequest])
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -153,17 +255,133 @@ export default function Perfil() {
             </form>
           )}
 
-          <button
-            type="button"
-            onClick={() => {
-              logoutCustomer()
-
-              navigate("/", { replace: true })
-            }}
-            className="mt-5 h-12 w-full rounded-full border border-slate-200 text-sm font-bold text-slate-700 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+          <section
+            className="mt-10 border-t border-sky-100 pt-8"
+            aria-labelledby="customer-orders-title"
           >
-            Cerrar sesión
-          </button>
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-extrabold tracking-[0.16em] text-sky-500 uppercase">
+                  Historial
+                </p>
+                <h2
+                  id="customer-orders-title"
+                  className="mt-1 text-xl font-extrabold text-sky-950"
+                >
+                  Mis pedidos
+                </h2>
+              </div>
+              {!isOrdersLoading && (
+                <button
+                  type="button"
+                  onClick={() => setOrdersRequest((request) => request + 1)}
+                  className="text-xs font-bold text-sky-700 hover:text-sky-950"
+                >
+                  Actualizar
+                </button>
+              )}
+            </div>
+
+            {isOrdersLoading ? (
+              <p className="mt-5 text-sm text-slate-500" role="status">
+                Cargando tus pedidos...
+              </p>
+            ) : ordersError ? (
+              <p
+                className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900"
+                role="alert"
+              >
+                {ordersError}
+              </p>
+            ) : orders.length === 0 ? (
+              <p className="mt-5 rounded-2xl bg-sky-50 p-4 text-sm leading-6 text-slate-600">
+                Todavía no tenés pedidos registrados.
+              </p>
+            ) : (
+              <ul className="mt-5 space-y-4">
+                {orders.map((order) => (
+                  <li
+                    key={order.id}
+                    className="rounded-2xl border border-sky-100 p-4 sm:p-5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-extrabold text-sky-950">
+                          Pedido {order.referenceCode}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {formatOrderDate(order.createdAt)}
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-3 py-1 text-xs font-bold ${getOrderStatusClass(order.status)}`}
+                      >
+                        {getOrderStatusLabel(order.status)}
+                      </span>
+                    </div>
+
+                    <ul className="mt-4 space-y-2 border-t border-slate-100 pt-4">
+                      {order.products.map((product, index) => (
+                        <li
+                          key={`${product.id}-${index}`}
+                          className="flex justify-between gap-3 text-xs"
+                        >
+                          <span className="text-slate-600">
+                            {product.name} × {product.quantity}
+                          </span>
+                          <span className="shrink-0 font-semibold text-sky-950">
+                            {formatPrice(product.unitPrice * product.quantity)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <div className="mt-4 grid gap-2 border-t border-slate-100 pt-4 text-xs sm:grid-cols-2">
+                      <p className="text-slate-600">
+                        Pago:{" "}
+                        <span className="font-semibold text-sky-950">
+                          {order.paymentMethod}
+                        </span>
+                      </p>
+                      <p className="text-slate-600">
+                        Entrega:{" "}
+                        <span className="font-semibold text-sky-950">
+                          {order.deliveryMethod}
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="mt-4 flex justify-between gap-3 border-t border-sky-100 pt-4 text-sm font-extrabold text-sky-950">
+                      <span>Total</span>
+                      <span>{formatPrice(order.total)}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {profile ? (
+            <button
+              type="button"
+              onClick={() => {
+                logoutCustomer()
+
+                navigate("/", { replace: true })
+              }}
+              className="mt-5 h-12 w-full rounded-full border border-slate-200 text-sm font-bold text-slate-700 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+            >
+              Cerrar sesión
+            </button>
+          ) : (
+            <Link
+              to="/iniciar-sesion"
+              state={{ returnTo: "/perfil" }}
+              className="mt-5 flex h-12 w-full items-center justify-center rounded-full bg-sky-950 text-sm font-bold text-white transition hover:bg-sky-800"
+            >
+              Iniciar sesión para ver tu perfil
+            </Link>
+          )}
           <Link
             to="/productos"
             className="mt-5 block text-center text-sm font-bold text-sky-700 hover:text-sky-950"

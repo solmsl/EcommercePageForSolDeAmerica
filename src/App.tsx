@@ -21,12 +21,35 @@ import {
 import { fetchProducts } from "./data/productsApi"
 import WorkComparisonCard from "./components/WorkComparisonCard"
 import CheckoutPage from "./seccions/Checkout"
+import CheckoutAccess from "./seccions/CheckoutAccess"
 import ProductoDetalle from "./seccions/ProductoDetalle"
 import ProductosSection from "./seccions/Productos"
 import Servicios from "./seccions/Servicios"
 import DejarResena from "./seccions/DejarResena"
 
 const WHATSAPP_NUMBER = "5491121928109"
+const CART_STORAGE_KEY = "sol-de-america.cart"
+
+function readStoredCart(): number[] {
+  const storedCart = sessionStorage.getItem(CART_STORAGE_KEY)
+  if (!storedCart) return []
+
+  try {
+    const parsed: unknown = JSON.parse(storedCart)
+    if (
+      Array.isArray(parsed) &&
+      parsed.every((productId) => Number.isInteger(productId) && productId > 0)
+    ) {
+      return parsed
+    }
+  } catch {
+    sessionStorage.removeItem(CART_STORAGE_KEY)
+    return []
+  }
+
+  sessionStorage.removeItem(CART_STORAGE_KEY)
+  return []
+}
 
 function formatPrice(price: number) {
   return new Intl.NumberFormat("es-AR", {
@@ -155,7 +178,7 @@ export default function App() {
   const [customer, setCustomer] = useState<CustomerUser | null>(() =>
     getCustomerSessionUser(),
   )
-  const [cart, setCart] = useState<number[]>([])
+  const [cart, setCart] = useState<number[]>(readStoredCart)
   const [cartOpen, setCartOpen] = useState(false)
   const [paymentSelection, setPaymentSelection] = useState<{
     productId: number
@@ -181,6 +204,14 @@ export default function App() {
       .then((refreshedCustomer) => setCustomer(refreshedCustomer))
       .catch(() => {})
   }, [])
+
+  useEffect(() => {
+    setCustomer(getCustomerSessionUser())
+  }, [location.pathname])
+
+  useEffect(() => {
+    sessionStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart))
+  }, [cart])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -406,6 +437,19 @@ export default function App() {
               </span>
             </span>
           </button>
+          {customer && (
+            <Link
+              to="/perfil"
+              className="ml-1 inline-flex max-w-14 truncate rounded-full bg-sky-50 px-2 py-1.5 text-[10px] font-bold text-sky-900 transition hover:bg-sky-100 sm:ml-2 sm:max-w-36 sm:px-3 sm:py-2 sm:text-xs"
+              aria-label={`Ver perfil de ${customer.name}`}
+              title={`Perfil de ${customer.name}`}
+            >
+              <span className="sm:hidden">{customer.name.split(/\s+/)[0]}</span>
+              <span className="hidden sm:inline">
+                Hola, {customer.name.split(/\s+/)[0]}
+              </span>
+            </Link>
+          )}
 
           <nav className="hidden items-center gap-7 lg:flex">
             {[
@@ -441,17 +485,7 @@ export default function App() {
             >
               <Icon name="search" />
             </button>
-            {customer ? (
-              <button
-                type="button"
-                onClick={() => navigate("/perfil")}
-                className="grid h-11 w-11 place-items-center rounded-full border border-sky-100 text-sky-950 transition hover:border-sky-200 hover:bg-sky-50"
-                aria-label={`Abrir perfil de ${customer.name}`}
-                title={`Perfil de ${customer.name}`}
-              >
-                <Icon name="user" />
-              </button>
-            ) : (
+            {!customer && (
               <Link
                 to="/iniciar-sesion"
                 className="grid h-11 w-11 place-items-center rounded-full border border-sky-100 text-sky-950 transition hover:border-sky-200 hover:bg-sky-50"
@@ -603,14 +637,18 @@ export default function App() {
           formatPrice={formatPrice}
         />
       ) : location.pathname === "/checkout" ? (
-        <CheckoutPage
-          products={cartProducts}
-          isLoading={productsLoading}
-          hasError={Boolean(productsError)}
-          formatPrice={formatPrice}
-          onCoordinateShipping={coordinateShipping}
-          onOrderCreated={() => setCart([])}
-        />
+        customer ? (
+          <CheckoutPage
+            products={cartProducts}
+            isLoading={productsLoading}
+            hasError={Boolean(productsError)}
+            formatPrice={formatPrice}
+            onCoordinateShipping={coordinateShipping}
+            onOrderCreated={() => setCart([])}
+          />
+        ) : (
+          <CheckoutAccess />
+        )
       ) : location.pathname === "/servicios" ? (
         <Servicios services={services} waLink={waLink} />
       ) : location.pathname === "/dejar-resena" ? (

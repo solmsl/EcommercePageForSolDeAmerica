@@ -84,6 +84,8 @@ async function authenticate(
   endpoint: "login" | "register",
 
   fields: Record<string, string>,
+
+  persistSession = true,
 ): Promise<CustomerUser> {
   const response = await fetch(`${API_BASE_URL}/${endpoint}`, {
     method: "POST",
@@ -130,27 +132,27 @@ async function authenticate(
     )
   }
 
-  const session: CustomerSession = {
-    user: {
-      id: user.id,
-
-      name: user.name,
-
-      email: user.email,
-
-      rol: user.rol,
-    },
-
-    token,
+  const customerUser: CustomerUser = {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    rol: user.rol,
   }
 
-  try {
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session))
-  } catch {
-    throw new Error("No se pudo guardar la sesión en este navegador.")
+  if (persistSession) {
+    const session: CustomerSession = {
+      user: customerUser,
+      token,
+    }
+
+    try {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(session))
+    } catch {
+      throw new Error("No se pudo guardar la sesión en este navegador.")
+    }
   }
 
-  return session.user
+  return customerUser
 }
 
 export function loginCustomer(
@@ -168,7 +170,12 @@ export function registerCustomer(
 
   password: string,
 ): Promise<CustomerUser> {
-  return authenticate("register", { name, email, password })
+  return authenticate("register", { name, email, password }, false).then(
+    (user) => {
+      logoutCustomer()
+      return user
+    },
+  )
 }
 
 export function getCustomerSessionUser(): CustomerUser | null {
@@ -177,6 +184,10 @@ export function getCustomerSessionUser(): CustomerUser | null {
 
 export function getCustomerAccessToken(): string | null {
   return readCustomerSession()?.token ?? null
+}
+
+function isCurrentCustomerSession(token: string): boolean {
+  return readCustomerSession()?.token === token
 }
 
 export function logoutCustomer() {
@@ -195,6 +206,8 @@ export async function refreshCustomerSession(): Promise<CustomerUser | null> {
       Authorization: `Bearer ${session.token}`,
     },
   })
+
+  if (!isCurrentCustomerSession(session.token)) return null
 
   if (response.status === 401 || response.status === 403) {
     logoutCustomer()
@@ -216,6 +229,8 @@ export async function refreshCustomerSession(): Promise<CustomerUser | null> {
 
   const user =
     isRecord(payload) && isRecord(payload.data) ? payload.data : payload
+
+  if (!isCurrentCustomerSession(session.token)) return null
 
   if (
     !isRecord(user) ||
@@ -249,6 +264,8 @@ export async function refreshCustomerSession(): Promise<CustomerUser | null> {
         : session.user.telefono,
   }
 
+  if (!isCurrentCustomerSession(session.token)) return null
+
   sessionStorage.setItem(
     SESSION_KEY,
 
@@ -280,6 +297,14 @@ export async function getCustomerProfile(): Promise<CustomerUser> {
   }
 
   if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      logoutCustomer()
+
+      throw new Error(
+        "Tu sesión no está autenticada. Iniciá sesión nuevamente para ver tu perfil.",
+      )
+    }
+
     throw new Error(getApiMessage(payload) ?? "No se pudo cargar el perfil.")
   }
 

@@ -6,33 +6,29 @@ import type { Product } from "./content"
 
 const API_ORIGIN = new URL(API_BASE_URL).origin
 
-interface ProductPage {
+interface RawProductPage {
   data: unknown[]
 
+  current_page: number
+
   last_page: number
+
+  total: number
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
 }
 
-function isProductPage(value: unknown): value is ProductPage {
-  if (!isRecord(value) || !Array.isArray(value.data)) return false
-
-  const lastPage = value.last_page
-
-  return (
-    lastPage === undefined ||
-    (Number.isInteger(lastPage) && Number(lastPage) > 0)
-  )
-}
-
 async function getProductPage(
   page: number,
 
   signal: AbortSignal,
-): Promise<ProductPage> {
+): Promise<RawProductPage> {
   const response = await fetch(`${API_BASE_URL}/productos?page=${page}`, {
+    headers: {
+      Accept: "application/json",
+    },
     signal,
   })
 
@@ -41,34 +37,38 @@ async function getProductPage(
   }
 
   const payload: unknown = await response.json()
+  const pageData =
+    isRecord(payload) &&
+    isRecord(payload.data) &&
+    Array.isArray(payload.data.data)
+      ? payload.data
+      : payload
 
-  if (!isProductPage(payload)) {
+  if (!isRecord(pageData) || !Array.isArray(pageData.data)) {
     throw new Error(
       "La respuesta de productos de la API tiene un formato inválido.",
     )
   }
 
-  if (isRecord(payload)) {
-    const nestedData = payload.data
+  const currentPage =
+    Number.isInteger(pageData.current_page) && Number(pageData.current_page) > 0
+      ? Number(pageData.current_page)
+      : page
+  const lastPage =
+    Number.isInteger(pageData.last_page) && Number(pageData.last_page) > 0
+      ? Number(pageData.last_page)
+      : currentPage
+  const total =
+    Number.isInteger(pageData.total) && Number(pageData.total) >= 0
+      ? Number(pageData.total)
+      : pageData.data.length
 
-    if (isRecord(nestedData) && Array.isArray(nestedData.data)) {
-      const lastPage =
-        typeof nestedData.last_page === "number" ? nestedData.last_page : page
-
-      return { data: nestedData.data, last_page: lastPage }
-    }
-
-    return {
-      data: payload.data as unknown[],
-
-      last_page:
-        typeof payload.last_page === "number" ? payload.last_page : page,
-    }
+  return {
+    data: pageData.data,
+    current_page: currentPage,
+    last_page: lastPage,
+    total,
   }
-
-  throw new Error(
-    "La respuesta de productos de la API tiene un formato inválido.",
-  )
 }
 
 function getImageUrls(value: unknown): string[] {
@@ -140,6 +140,27 @@ function mapProduct(value: unknown): Product {
           (feature): feature is string => typeof feature === "string",
         )
       : [],
+  }
+}
+
+export interface ProductPageResult {
+  products: Product[]
+  currentPage: number
+  lastPage: number
+  totalCount: number
+}
+
+export async function fetchProductsPage(
+  page: number,
+  signal: AbortSignal,
+): Promise<ProductPageResult> {
+  const result = await getProductPage(page, signal)
+
+  return {
+    products: result.data.map(mapProduct),
+    currentPage: result.current_page,
+    lastPage: result.last_page,
+    totalCount: result.total,
   }
 }
 
