@@ -14,6 +14,8 @@ interface RawProductPage {
   last_page: number
 
   total: number
+
+  isPaginated: boolean
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -25,10 +27,12 @@ async function getProductPage(
 
   signal: AbortSignal,
 ): Promise<RawProductPage> {
-  const response = await fetch(`${API_BASE_URL}/productos?page=${page}`, {
-    headers: {
-      Accept: "application/json",
-    },
+  const url = new URL(`${API_BASE_URL}/productos`)
+  url.searchParams.set("page", String(page))
+  url.searchParams.set("per_page", "8")
+
+  const response = await fetch(url, {
+    headers: { Accept: "application/json" },
     signal,
   })
 
@@ -38,11 +42,17 @@ async function getProductPage(
 
   const payload: unknown = await response.json()
   const pageData =
-    isRecord(payload) &&
-    isRecord(payload.data) &&
-    Array.isArray(payload.data.data)
-      ? payload.data
-      : payload
+    isRecord(payload) && isRecord(payload.data) ? payload.data : payload
+
+  if (isRecord(payload) && Array.isArray(payload.data)) {
+    return {
+      data: payload.data,
+      current_page: 1,
+      last_page: 1,
+      total: payload.data.length,
+      isPaginated: false,
+    }
+  }
 
   if (!isRecord(pageData) || !Array.isArray(pageData.data)) {
     throw new Error(
@@ -50,24 +60,29 @@ async function getProductPage(
     )
   }
 
-  const currentPage =
-    Number.isInteger(pageData.current_page) && Number(pageData.current_page) > 0
-      ? Number(pageData.current_page)
-      : page
-  const lastPage =
-    Number.isInteger(pageData.last_page) && Number(pageData.last_page) > 0
-      ? Number(pageData.last_page)
-      : currentPage
-  const total =
-    Number.isInteger(pageData.total) && Number(pageData.total) >= 0
-      ? Number(pageData.total)
-      : pageData.data.length
+  const currentPage = Number(pageData.current_page)
+  const lastPage = Number(pageData.last_page)
+  const total = Number(pageData.total)
+
+  if (
+    !Number.isInteger(currentPage) ||
+    currentPage < 1 ||
+    !Number.isInteger(lastPage) ||
+    lastPage < currentPage ||
+    !Number.isInteger(total) ||
+    total < pageData.data.length
+  ) {
+    throw new Error(
+      "La respuesta de productos no incluye metadatos de paginación válidos.",
+    )
+  }
 
   return {
     data: pageData.data,
     current_page: currentPage,
     last_page: lastPage,
     total,
+    isPaginated: true,
   }
 }
 
@@ -148,6 +163,7 @@ export interface ProductPageResult {
   currentPage: number
   lastPage: number
   totalCount: number
+  isPaginated: boolean
 }
 
 export async function fetchProductsPage(
@@ -161,27 +177,6 @@ export async function fetchProductsPage(
     currentPage: result.current_page,
     lastPage: result.last_page,
     totalCount: result.total,
+    isPaginated: result.isPaginated,
   }
-}
-
-export async function fetchProducts(signal: AbortSignal): Promise<Product[]> {
-  const firstPage = await getProductPage(1, signal)
-
-  if (firstPage.last_page > 1) {
-    const remainingPages = await Promise.all(
-      Array.from({ length: firstPage.last_page - 1 }, (_, index) =>
-        getProductPage(index + 2, signal),
-      ),
-    )
-
-    const allProducts = [firstPage, ...remainingPages].flatMap((page) =>
-      page.data.map(mapProduct),
-    )
-
-    return [
-      ...new Map(allProducts.map((product) => [product.id, product])).values(),
-    ]
-  }
-
-  return firstPage.data.map(mapProduct)
 }

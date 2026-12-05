@@ -209,9 +209,9 @@ export default function ProductoDetalle({
               <Icon name="bag" className="h-5 w-5" />
               {product.stock <= 0
                 ? "Sin stock"
-                : `Agregar ${
-                    quantity > 1 ? `${quantity} unidades` : "al carrito"
-                  }`}
+                : quantity > 1
+                  ? `Agregar ${quantity} unidades a mi pedido`
+                  : "Agregar a mi pedido"}
             </button>
             <button
               onClick={() => onBuyNow(product.id, quantity)}

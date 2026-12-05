@@ -100,6 +100,14 @@ interface ProductosProps {
   products: Product[]
   isLoading: boolean
   hasError: boolean
+  totalProductCount: number
+  isProgressivePaginationSupported: boolean | null
+  isCatalogComplete: boolean
+  isLoadingMoreProducts: boolean
+  isCompletingCatalog: boolean
+  loadMoreError: string | null
+  onEnsureCatalog: () => void
+  onLoadMoreProducts: (targetCount: number | null) => Promise<boolean>
   onAddToCart: (productId: number) => void
   onBuyNow: (productId: number) => void
   formatPrice: (price: number) => string
@@ -109,6 +117,14 @@ export default function ProductosSection({
   products,
   isLoading,
   hasError,
+  totalProductCount,
+  isProgressivePaginationSupported,
+  isCatalogComplete,
+  isLoadingMoreProducts,
+  isCompletingCatalog,
+  loadMoreError,
+  onEnsureCatalog,
+  onLoadMoreProducts,
   onAddToCart,
   onBuyNow,
   formatPrice,
@@ -196,6 +212,25 @@ export default function ProductosSection({
   }, [category, products, search, sort])
 
   const visibleProducts = filteredProducts.slice(0, visibleCount)
+  const hasActiveFilters =
+    Boolean(search.trim()) || category !== "Todos" || sort !== "destacados"
+  const canLoadMore =
+    visibleProducts.length < filteredProducts.length ||
+    (!isCatalogComplete &&
+      !hasActiveFilters &&
+      visibleProducts.length < totalProductCount) ||
+    (Boolean(loadMoreError) && !isCatalogComplete)
+  const productCountLabel = isLoading
+    ? "Cargando productos..."
+    : isCompletingCatalog && hasActiveFilters
+      ? "Buscando en todo el catálogo..."
+      : hasActiveFilters && !isCatalogComplete
+        ? `${filteredProducts.length} resultados cargados hasta ahora`
+        : `${
+            isCatalogComplete || hasActiveFilters
+              ? filteredProducts.length
+              : totalProductCount
+          } productos`
 
   useEffect(() => {
     if (!mobileCategoriesOpen) return
@@ -221,6 +256,7 @@ export default function ProductosSection({
     setCategory(item)
     setVisibleCount(PRODUCTS_PER_PAGE)
     setMobileCategoriesOpen(false)
+    onEnsureCatalog()
   }
 
   const selectSearchSuggestion = (suggestion: SearchSuggestion) => {
@@ -228,6 +264,7 @@ export default function ProductosSection({
     setVisibleCount(PRODUCTS_PER_PAGE)
     setSearchSuggestionsOpen(false)
     setActiveSuggestionIndex(-1)
+    onEnsureCatalog()
   }
 
   return (
@@ -282,6 +319,18 @@ export default function ProductosSection({
                 </button>
               ))}
             </div>
+            {!isCatalogComplete && (
+              <button
+                type="button"
+                onClick={onEnsureCatalog}
+                disabled={isLoadingMoreProducts}
+                className="mt-3 w-full rounded-xl border border-sky-100 px-3 py-2.5 text-left text-xs font-bold text-sky-700 transition hover:bg-sky-50 disabled:opacity-60"
+              >
+                {isCompletingCatalog
+                  ? "Cargando categorías..."
+                  : "Cargar todas las categorías"}
+              </button>
+            )}
           </aside>
 
           <div className="min-w-0">
@@ -299,6 +348,7 @@ export default function ProductosSection({
                       setVisibleCount(PRODUCTS_PER_PAGE)
                       setSearchSuggestionsOpen(true)
                       setActiveSuggestionIndex(-1)
+                      if (event.target.value.trim()) onEnsureCatalog()
                     }}
                     onFocus={() => setSearchSuggestionsOpen(true)}
                     onBlur={() => setSearchSuggestionsOpen(false)}
@@ -391,6 +441,7 @@ export default function ProductosSection({
                     onChange={(event) => {
                       setSort(event.target.value)
                       setVisibleCount(PRODUCTS_PER_PAGE)
+                      onEnsureCatalog()
                     }}
                     className="h-13 w-full appearance-none rounded-2xl border border-sky-100 bg-white px-4 pr-10 text-sm font-bold text-sky-950 outline-none transition focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
                   >
@@ -410,7 +461,10 @@ export default function ProductosSection({
             <button
               ref={mobileCategoriesTriggerRef}
               type="button"
-              onClick={() => setMobileCategoriesOpen(true)}
+              onClick={() => {
+                setMobileCategoriesOpen(true)
+                onEnsureCatalog()
+              }}
               className="mt-3 flex h-12 w-full items-center justify-between rounded-xl border border-sky-100 bg-white px-4 text-sm font-bold text-sky-950 transition hover:border-sky-300 lg:hidden"
               aria-haspopup="dialog"
               aria-expanded={mobileCategoriesOpen}
@@ -424,11 +478,7 @@ export default function ProductosSection({
 
             <div className="mt-6 flex items-center justify-between gap-4">
               <p className="text-sm font-bold text-sky-950">
-                {isLoading
-                  ? "Cargando productos..."
-                  : `${filteredProducts.length} ${
-                      filteredProducts.length === 1 ? "producto" : "productos"
-                    }`}
+                {productCountLabel}
               </p>
               {(search || category !== "Todos") && (
                 <button
@@ -443,6 +493,16 @@ export default function ProductosSection({
                 </button>
               )}
             </div>
+            {isProgressivePaginationSupported === false && (
+              <p
+                className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+                role="status"
+              >
+                La API todavía entrega el catálogo completo en una sola
+                respuesta. Podés ver los productos, pero la carga progresiva
+                estará activa cuando se actualice el servidor.
+              </p>
+            )}
 
             <div className="mt-6 grid grid-cols-2 gap-x-3 gap-y-9 sm:gap-x-5 sm:gap-y-10 lg:grid-cols-4">
               {visibleProducts.map((product) => (
@@ -473,7 +533,7 @@ export default function ProductosSection({
                       className="absolute right-4 bottom-4 left-4 z-20 hidden h-12 translate-y-3 items-center justify-center gap-2 rounded-full bg-sky-950 text-sm font-bold text-white opacity-0 shadow-lg transition duration-300 group-hover:translate-y-0 group-hover:opacity-100 focus:translate-y-0 focus:opacity-100 disabled:cursor-not-allowed disabled:opacity-50 sm:flex"
                     >
                       <Icon name="bag" className="h-4 w-4" />
-                      {product.stock > 0 ? "Agregar al carrito" : "Sin stock"}
+                      {product.stock > 0 ? "Agregar a mi pedido" : "Sin stock"}
                     </button>
                   </div>
                   <div className="px-1 pt-4">
@@ -497,21 +557,25 @@ export default function ProductosSection({
                       className="mt-3 flex items-center gap-1.5 text-xs font-bold text-sky-600 disabled:cursor-not-allowed disabled:opacity-50 sm:hidden"
                     >
                       <Icon name="bag" className="h-4 w-4" />
-                      {product.stock > 0 ? "Agregar al carrito" : "Sin stock"}
+                      {product.stock > 0 ? "Agregar a mi pedido" : "Sin stock"}
                     </button>
                     <button
                       onClick={() => onBuyNow(product.id)}
                       disabled={product.stock <= 0}
                       className="mt-3 flex h-10 w-full items-center justify-center rounded-full bg-sky-600 px-3 text-xs font-bold text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {product.stock > 0 ? "Comprar ahora" : "Sin stock"}
+                      Comprar ahora
                     </button>
                   </div>
                 </article>
               ))}
             </div>
 
-            {filteredProducts.length > PRODUCTS_PER_PAGE && (
+            {(canLoadMore ||
+              isLoadingMoreProducts ||
+              loadMoreError ||
+              (isCatalogComplete &&
+                filteredProducts.length > PRODUCTS_PER_PAGE)) && (
               <div
                 className="mt-10 flex flex-col items-center gap-3"
                 aria-live="polite"
@@ -521,31 +585,71 @@ export default function ProductosSection({
                   <span className="font-extrabold text-sky-950">
                     {visibleProducts.length}
                   </span>{" "}
-                  de {filteredProducts.length} productos
+                  de{" "}
+                  {isCatalogComplete || hasActiveFilters
+                    ? filteredProducts.length
+                    : totalProductCount}{" "}
+                  productos
                 </p>
-                {visibleProducts.length < filteredProducts.length ? (
+                {isCompletingCatalog && hasActiveFilters && (
+                  <p className="text-xs font-medium text-sky-700" role="status">
+                    Cargando el catálogo completo para aplicar los filtros...
+                  </p>
+                )}
+                {canLoadMore ? (
                   <button
                     type="button"
-                    onClick={() =>
-                      setVisibleCount((count) => count + PRODUCTS_PER_PAGE)
-                    }
+                    disabled={isLoadingMoreProducts}
+                    onClick={async () => {
+                      const nextVisibleCount = visibleCount + PRODUCTS_PER_PAGE
+                      if (visibleProducts.length < filteredProducts.length) {
+                        setVisibleCount(nextVisibleCount)
+                        return
+                      }
+
+                      if (hasActiveFilters) {
+                        await onLoadMoreProducts(null)
+                        return
+                      }
+
+                      if (await onLoadMoreProducts(nextVisibleCount)) {
+                        setVisibleCount(nextVisibleCount)
+                      }
+                    }}
                     className="rounded-full bg-sky-950 px-7 py-3 text-sm font-bold text-white shadow-lg shadow-sky-950/15 transition hover:-translate-y-0.5 hover:bg-sky-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700"
                   >
-                    Ver más productos
+                    {isLoadingMoreProducts
+                      ? "Cargando productos..."
+                      : loadMoreError
+                        ? "Reintentar carga"
+                        : "Ver más productos"}
                   </button>
                 ) : (
-                  <p className="text-xs font-bold tracking-wide text-sky-700">
-                    Ya viste todos los productos
+                  isCatalogComplete && (
+                    <p className="text-xs font-bold tracking-wide text-sky-700">
+                      Ya viste todos los productos
+                    </p>
+                  )
+                )}
+                {loadMoreError && (
+                  <p
+                    className="text-sm font-semibold text-rose-700"
+                    role="alert"
+                  >
+                    No se pudieron cargar más productos: {loadMoreError}
                   </p>
                 )}
               </div>
             )}
 
-            {!isLoading && !hasError && filteredProducts.length === 0 && (
-              <p className="py-20 text-center text-slate-500">
-                No encontramos productos con esa búsqueda.
-              </p>
-            )}
+            {!isLoading &&
+              !isCompletingCatalog &&
+              !hasError &&
+              filteredProducts.length === 0 && (
+                <p className="py-20 text-center text-slate-500">
+                  No encontramos productos con esa búsqueda.
+                </p>
+              )}
           </div>
         </div>
       </div>
@@ -625,6 +729,28 @@ export default function ProductosSection({
                   </button>
                 ))}
               </div>
+              {!isCatalogComplete && (
+                <button
+                  type="button"
+                  onClick={onEnsureCatalog}
+                  disabled={isLoadingMoreProducts}
+                  className="mt-3 w-full rounded-xl border border-sky-100 px-4 py-3 text-left text-sm font-bold text-sky-700 transition hover:bg-sky-50 disabled:opacity-60"
+                >
+                  {isLoadingMoreProducts
+                    ? "Cargando categorías..."
+                    : loadMoreError
+                      ? "Reintentar carga de categorías"
+                      : "Cargar todas las categorías"}
+                </button>
+              )}
+              {loadMoreError && (
+                <p
+                  className="mt-2 text-sm font-semibold text-rose-700"
+                  role="alert"
+                >
+                  No se pudieron cargar las categorías: {loadMoreError}
+                </p>
+              )}
             </div>
           </aside>
         </div>

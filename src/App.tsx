@@ -18,7 +18,7 @@ import {
   refreshCustomerSession,
   type CustomerUser,
 } from "./data/authApi"
-import { fetchProducts } from "./data/productsApi"
+import { fetchProductsPage } from "./data/productsApi"
 import WorkComparisonCard from "./components/WorkComparisonCard"
 import CheckoutPage from "./seccions/Checkout"
 import CheckoutAccess from "./seccions/CheckoutAccess"
@@ -175,6 +175,16 @@ export default function App() {
   const [productsLoading, setProductsLoading] = useState(true)
   const [productsError, setProductsError] = useState<string | null>(null)
   const [productsRequest, setProductsRequest] = useState(0)
+  const [totalProductCount, setTotalProductCount] = useState(0)
+  const [
+    isProgressivePaginationSupported,
+    setIsProgressivePaginationSupported,
+  ] = useState<boolean | null>(null)
+  const [isCatalogComplete, setIsCatalogComplete] = useState(false)
+  const [isLoadingMoreProducts, setIsLoadingMoreProducts] = useState(false)
+  const [isCompletingCatalog, setIsCompletingCatalog] = useState(false)
+  const [productsAdditionalError, setProductsAdditionalError] =
+    useState<string | null>(null)
   const [customer, setCustomer] = useState<CustomerUser | null>(() =>
     getCustomerSessionUser(),
   )
@@ -188,6 +198,15 @@ export default function App() {
   const [openFaq, setOpenFaq] = useState(0)
   const [reviewIndex, setReviewIndex] = useState(0)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const productsPageRef = useRef(0)
+  const lastProductsPageRef = useRef(1)
+  const loadedProductsRef = useRef<Product[]>([])
+  const productsControllerRef = useRef<AbortController | null>(null)
+  const initialProductsLoadRef = useRef<Promise<void> | null>(null)
+  const pendingProductsLoadRef = useRef<Promise<void> | null>(null)
+  const hasUnloadedCartProducts = cart.some(
+    (productId) => !products.some((product) => product.id === productId),
+  )
 
   useEffect(() => {
     const timer = window.setInterval(
@@ -216,12 +235,32 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController()
     let active = true
+    productsControllerRef.current = controller
+    pendingProductsLoadRef.current = null
+    productsPageRef.current = 0
+    lastProductsPageRef.current = 1
+    loadedProductsRef.current = []
+    setProducts([])
     setProductsLoading(true)
     setProductsError(null)
+    setProductsAdditionalError(null)
+    setTotalProductCount(0)
+    setIsProgressivePaginationSupported(null)
+    setIsCatalogComplete(false)
+    setIsLoadingMoreProducts(false)
+    setIsCompletingCatalog(false)
 
-    fetchProducts(controller.signal)
-      .then((loadedProducts) => {
-        if (active) setProducts(loadedProducts)
+    const initialLoad = fetchProductsPage(1, controller.signal)
+      .then((page) => {
+        if (!active) return
+
+        loadedProductsRef.current = page.products
+        productsPageRef.current = page.currentPage
+        lastProductsPageRef.current = page.lastPage
+        setProducts(page.products)
+        setTotalProductCount(page.totalCount)
+        setIsProgressivePaginationSupported(page.isPaginated)
+        setIsCatalogComplete(page.currentPage >= page.lastPage)
       })
       .catch((error: unknown) => {
         if (!active) return
@@ -232,12 +271,157 @@ export default function App() {
       .finally(() => {
         if (active) setProductsLoading(false)
       })
+    initialProductsLoadRef.current = initialLoad
 
     return () => {
       active = false
       controller.abort()
+      if (initialProductsLoadRef.current === initialLoad) {
+        initialProductsLoadRef.current = null
+      }
+      if (productsControllerRef.current === controller) {
+        productsControllerRef.current = null
+      }
     }
   }, [productsRequest])
+
+  const loadProductsThrough = async (
+    targetCount: number | null,
+  ): Promise<boolean> => {
+    setProductsAdditionalError(null)
+
+    if (productsPageRef.current === 0) {
+      await initialProductsLoadRef.current
+      if (productsPageRef.current === 0) return false
+    }
+
+    const pendingLoad = pendingProductsLoadRef.current
+    if (pendingLoad) {
+      try {
+        await pendingLoad
+      } catch {
+        return false
+      }
+
+      if (
+        targetCount === null
+          ? productsPageRef.current >= lastProductsPageRef.current
+          : loadedProductsRef.current.length >= targetCount ||
+            productsPageRef.current >= lastProductsPageRef.current
+      ) {
+        return true
+      }
+    }
+
+    const controller = productsControllerRef.current
+    if (!controller || controller.signal.aborted) return false
+
+    if (productsPageRef.current >= lastProductsPageRef.current) {
+      setIsCatalogComplete(true)
+      return true
+    }
+
+    const appendPage = (
+      page: Awaited<ReturnType<typeof fetchProductsPage>>,
+    ) => {
+      if (productsControllerRef.current !== controller) return
+
+      const existingIds = new Set(loadedProductsRef.current.map(({ id }) => id))
+      const additions = page.products.filter(({ id }) => !existingIds.has(id))
+      const nextProducts = [...loadedProductsRef.current, ...additions]
+
+      loadedProductsRef.current = nextProducts
+      productsPageRef.current = page.currentPage
+      lastProductsPageRef.current = page.lastPage
+      setProducts(nextProducts)
+      setTotalProductCount(page.totalCount)
+      setIsProgressivePaginationSupported(page.isPaginated)
+      setIsCatalogComplete(page.currentPage >= page.lastPage)
+    }
+
+    setIsLoadingMoreProducts(true)
+    setIsCompletingCatalog(targetCount === null)
+
+    const loadTask = (async () => {
+      if (targetCount === null) {
+        const remainingPages = Array.from(
+          {
+            length: lastProductsPageRef.current - productsPageRef.current,
+          },
+          (_, index) => productsPageRef.current + index + 1,
+        )
+        const pages = await Promise.all(
+          remainingPages.map((page) =>
+            fetchProductsPage(page, controller.signal),
+          ),
+        )
+
+        pages
+          .sort((first, second) => first.currentPage - second.currentPage)
+          .forEach(appendPage)
+        return
+      }
+
+      while (
+        loadedProductsRef.current.length < targetCount &&
+        productsPageRef.current < lastProductsPageRef.current
+      ) {
+        const page = await fetchProductsPage(
+          productsPageRef.current + 1,
+          controller.signal,
+        )
+        appendPage(page)
+      }
+    })()
+
+    pendingProductsLoadRef.current = loadTask
+
+    try {
+      await loadTask
+      return true
+    } catch (error) {
+      if (productsControllerRef.current === controller) {
+        setProductsAdditionalError(
+          error instanceof Error
+            ? error.message
+            : "No se pudieron cargar más productos.",
+        )
+      }
+      return false
+    } finally {
+      if (pendingProductsLoadRef.current === loadTask) {
+        pendingProductsLoadRef.current = null
+      }
+      if (productsControllerRef.current === controller) {
+        setIsLoadingMoreProducts(false)
+        setIsCompletingCatalog(false)
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (search.trim()) void loadProductsThrough(null)
+  }, [search])
+
+  useEffect(() => {
+    if (
+      !hasUnloadedCartProducts ||
+      productsLoading ||
+      isLoadingMoreProducts ||
+      isCatalogComplete
+    ) {
+      return
+    }
+
+    void loadProductsThrough(null)
+  }, [
+    cart,
+    hasUnloadedCartProducts,
+    isCatalogComplete,
+    isLoadingMoreProducts,
+    products,
+    productsLoading,
+  ])
 
   useEffect(() => {
     if (!location.hash) return
@@ -289,6 +473,24 @@ export default function App() {
   const selectedProduct = products.find(
     (product) => product.id === Number(productRoute?.params.productId),
   )
+
+  useEffect(() => {
+    if (
+      productRoute &&
+      !productsLoading &&
+      !selectedProduct &&
+      !isCatalogComplete
+    ) {
+      void loadProductsThrough(null)
+    }
+  }, [
+    isCatalogComplete,
+    productRoute?.params.productId,
+    products,
+    productsLoading,
+    selectedProduct,
+  ])
+
   const paymentProduct = paymentSelection
     ? products.find((product) => product.id === paymentSelection.productId)
     : undefined
@@ -606,11 +808,37 @@ export default function App() {
           </button>
         </div>
       )}
+      {productsAdditionalError && location.pathname !== "/productos" && (
+        <div
+          className="flex flex-wrap items-center justify-center gap-3 bg-rose-50 px-5 py-3 text-center text-sm text-rose-800"
+          role="alert"
+        >
+          <span>
+            No se pudo cargar el catálogo completo: {productsAdditionalError}
+          </span>
+          <button
+            type="button"
+            onClick={() => void loadProductsThrough(null)}
+            className="font-bold underline underline-offset-2"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
 
       {productRoute ? (
         <ProductoDetalle
           product={selectedProduct}
-          isLoading={productsLoading}
+          isLoading={
+            productsLoading ||
+            Boolean(
+              productRoute &&
+                !selectedProduct &&
+                !isCatalogComplete &&
+                !productsError &&
+                !productsAdditionalError,
+            )
+          }
           formatPrice={formatPrice}
           onAddToCart={(productId, quantity) =>
             setCart((items) => [
@@ -630,6 +858,16 @@ export default function App() {
           products={products}
           isLoading={productsLoading}
           hasError={Boolean(productsError)}
+          totalProductCount={totalProductCount}
+          isProgressivePaginationSupported={isProgressivePaginationSupported}
+          isCatalogComplete={isCatalogComplete}
+          isLoadingMoreProducts={isLoadingMoreProducts}
+          isCompletingCatalog={isCompletingCatalog}
+          loadMoreError={productsAdditionalError}
+          onEnsureCatalog={() => {
+            void loadProductsThrough(null)
+          }}
+          onLoadMoreProducts={loadProductsThrough}
           onAddToCart={(productId) => setCart((items) => [...items, productId])}
           onBuyNow={(productId) =>
             setPaymentSelection({ productId, quantity: 1 })
@@ -640,7 +878,10 @@ export default function App() {
         customer ? (
           <CheckoutPage
             products={cartProducts}
-            isLoading={productsLoading}
+            isLoading={
+              productsLoading ||
+              (isCompletingCatalog && hasUnloadedCartProducts)
+            }
             hasError={Boolean(productsError)}
             formatPrice={formatPrice}
             onCoordinateShipping={coordinateShipping}
@@ -831,7 +1072,9 @@ export default function App() {
                         className="absolute right-4 bottom-4 left-4 z-20 hidden h-12 translate-y-3 items-center justify-center gap-2 rounded-full bg-sky-950 text-sm font-bold text-white opacity-0 shadow-lg transition duration-300 group-hover:translate-y-0 group-hover:opacity-100 focus:translate-y-0 focus:opacity-100 disabled:cursor-not-allowed disabled:opacity-50 sm:flex"
                       >
                         <Icon name="bag" className="h-4 w-4" />
-                        {product.stock > 0 ? "Agregar al carrito" : "Sin stock"}
+                        {product.stock > 0
+                          ? "Agregar a mi pedido"
+                          : "Sin stock"}
                       </button>
                     </div>
                     <div className="px-1 pt-4">
@@ -856,7 +1099,9 @@ export default function App() {
                         className="mt-3 flex items-center gap-1.5 text-xs font-bold text-sky-600 disabled:cursor-not-allowed disabled:opacity-50 sm:hidden"
                       >
                         <Icon name="bag" className="h-3.5 w-3.5" />
-                        {product.stock > 0 ? "Agregar al carrito" : "Sin stock"}
+                        {product.stock > 0
+                          ? "Agregar a mi pedido"
+                          : "Sin stock"}
                       </button>
                       <button
                         onClick={() =>
@@ -868,7 +1113,7 @@ export default function App() {
                         disabled={product.stock <= 0}
                         className="mt-3 flex h-10 w-full items-center justify-center rounded-full bg-sky-600 px-3 text-xs font-bold text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {product.stock > 0 ? "Comprar ahora" : "Sin stock"}
+                        Comprar ahora
                       </button>
                     </div>
                   </article>
